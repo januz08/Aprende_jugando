@@ -1,0 +1,8 @@
+{
+  "name": "2.0 Aprendo Jugando ",
+  "description": "Aplicación educativa infantil multiplataforma de números, letras, vocales, sumas, restas, multiplicaciones y colores con Mapi y Tito.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Permisos principales de Aprendo Jugando",
+  "windows": ["main"],
+  "permissions": ["core:default", "tts:default"]
+}

@@ -1,0 +1,15 @@
+[package]
+name = "aprendo-jugando"
+version = "2.0.0"
+edition = "2021"
+
+[lib]
+name = "aprendo_jugando_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-tts = "2"
