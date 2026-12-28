@@ -65,14 +65,23 @@ function setMemClip(key: string, blob: Blob): void {
   }
 }
 
+const TTS_CACHE_PREFIX = 'v3-silabas::';
+const LIVE_TTS_WAIT_MS = 1600;
+const FETCH_TTS_TIMEOUT_MS = 9000;
+const MAX_PREFETCH_CONCURRENCY = 1;
+
 export class WebSpeechVoiceService implements VoiceService {
   private synth = typeof window !== 'undefined' ? (window.speechSynthesis ?? null) : null;
   private fallbackTimer: number | null = null;
   private token = 0;
   private activeAudio: HTMLAudioElement | null = null;
   private activeObjectUrl: string | null = null;
-  private activeAbort: AbortController | null = null;
+  private activeSpeechFetches = 0;
   private neuralCooldownUntil = 0;
+  private prefetchQueue: Array<{ text: string; role: VoiceRole }> = [];
+  private prefetchActive = 0;
+  private prefetchQueuedKeys = new Set<string>();
+  private prefetchTimer: number | null = null;
 
   isSupported(): boolean {
     return Boolean(this.synth || typeof Audio !== 'undefined');
@@ -94,20 +103,25 @@ export class WebSpeechVoiceService implements VoiceService {
     return Boolean(pickBestSpanishVoice(await this.getSpanishVoices()));
   }
 
-  private async fetchNeuralClip(
-    text: string,
-    role: VoiceRole,
-    signal?: AbortSignal
-  ): Promise<Blob | null> {
-    const key = `v2-ronca::${role}::${text}`;
+  private isShortPhonetic(text: string): boolean {
+    return text.length <= 24 || /\b(sílaba|vocal|letra|mmm|sss|lll|nnn|fff|rrr|jjj)\b/i.test(text);
+  }
+
+  private async getCachedClip(key: string): Promise<Blob | null> {
     const mem = memCache.get(key);
     if (mem) return mem;
-
     const idbClip = await readClipFromIdb(key);
     if (idbClip) {
       setMemClip(key, idbClip);
       return idbClip;
     }
+    return null;
+  }
+
+  private async fetchNeuralClip(text: string, role: VoiceRole): Promise<Blob | null> {
+    const key = `${TTS_CACHE_PREFIX}${role}::${text}`;
+    const cached = await this.getCachedClip(key);
+    if (cached) return cached;
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
     if (Date.now() < this.neuralCooldownUntil) return null;
@@ -117,9 +131,7 @@ export class WebSpeechVoiceService implements VoiceService {
 
     const reqPromise = (async (): Promise<Blob | null> => {
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 5500);
-      const onExternalAbort = () => controller.abort();
-      signal?.addEventListener('abort', onExternalAbort, { once: true });
+      const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TTS_TIMEOUT_MS);
 
       try {
         const res = await fetch('/api/tts', {
@@ -130,15 +142,14 @@ export class WebSpeechVoiceService implements VoiceService {
         });
         if (!res.ok) {
           if (res.status === 429) {
-            this.neuralCooldownUntil = Date.now() + 60000;
+            this.neuralCooldownUntil = Date.now() + 45000;
           } else if (
-            res.status === 400 ||
             res.status === 401 ||
             res.status === 403 ||
             res.status === 404 ||
             res.status === 503
           ) {
-            this.neuralCooldownUntil = Date.now() + 5 * 60 * 1000;
+            this.neuralCooldownUntil = Date.now() + 60000;
           }
           return null;
         }
@@ -151,7 +162,6 @@ export class WebSpeechVoiceService implements VoiceService {
         return null;
       } finally {
         window.clearTimeout(timeoutId);
-        signal?.removeEventListener('abort', onExternalAbort);
         inflightMap.delete(key);
       }
     })();
@@ -160,13 +170,56 @@ export class WebSpeechVoiceService implements VoiceService {
     return reqPromise;
   }
 
+  private pumpPrefetch(): void {
+    if (this.activeSpeechFetches > 0) {
+      if (this.prefetchTimer === null) {
+        this.prefetchTimer = window.setTimeout(() => {
+          this.prefetchTimer = null;
+          this.pumpPrefetch();
+        }, 300);
+      }
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (Date.now() < this.neuralCooldownUntil) return;
+
+    while (this.prefetchActive < MAX_PREFETCH_CONCURRENCY && this.prefetchQueue.length > 0) {
+      const next = this.prefetchQueue.shift()!;
+      const key = `${TTS_CACHE_PREFIX}${next.role}::${next.text}`;
+      this.prefetchQueuedKeys.delete(key);
+      if (memCache.has(key) || inflightMap.has(key)) continue;
+
+      this.prefetchActive++;
+      void this.fetchNeuralClip(next.text, next.role).finally(() => {
+        this.prefetchActive--;
+        this.pumpPrefetch();
+      });
+    }
+  }
+
   prefetch(items: ReadonlyArray<{ text: string; role?: VoiceRole }>): void {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (Date.now() < this.neuralCooldownUntil) return;
-    for (const item of items.slice(0, 8)) {
+    for (const item of items.slice(0, 6)) {
       const t = item.text.trim();
       if (!t || t.length > 400) continue;
-      void this.fetchNeuralClip(t, item.role ?? 'narrator');
+      const role: VoiceRole = item.role ?? 'narrator';
+      const key = `${TTS_CACHE_PREFIX}${role}::${t}`;
+      if (memCache.has(key) || inflightMap.has(key) || this.prefetchQueuedKeys.has(key)) continue;
+      this.prefetchQueuedKeys.add(key);
+      this.prefetchQueue.push({ text: t, role });
+    }
+    if (this.prefetchQueue.length > 10) {
+      const dropped = this.prefetchQueue.splice(0, this.prefetchQueue.length - 10);
+      for (const d of dropped) {
+        this.prefetchQueuedKeys.delete(`${TTS_CACHE_PREFIX}${d.role}::${d.text}`);
+      }
+    }
+    if (this.prefetchTimer === null) {
+      this.prefetchTimer = window.setTimeout(() => {
+        this.prefetchTimer = null;
+        this.pumpPrefetch();
+      }, 450);
     }
   }
 
@@ -200,38 +253,85 @@ export class WebSpeechVoiceService implements VoiceService {
       return;
     }
 
-    const abort = new AbortController();
-    this.activeAbort = abort;
+    const key = `${TTS_CACHE_PREFIX}${role}::${clean}`;
+    const mem = memCache.get(key);
+    if (mem) {
+      this.playBlob(mem, clean, opts, myTok, est, done);
+      return;
+    }
 
-    void this.fetchNeuralClip(clean, role, abort.signal).then((blob) => {
-      if (myTok !== this.token || abort.signal.aborted) return;
-      if (!blob) {
-        this.speakNative(clean, opts, myTok, est, done);
-        return;
-      }
+    if (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      Date.now() < this.neuralCooldownUntil
+    ) {
+      this.speakNative(clean, opts, myTok, est, done);
+      return;
+    }
 
-      try {
-        const url = URL.createObjectURL(blob);
-        this.activeObjectUrl = url;
-        const audio = new Audio(url);
-        audio.volume = Math.max(0, Math.min(1, opts.volume ?? 1));
-        this.activeAudio = audio;
-        audio.onended = done;
-        audio.onerror = () => {
-          if (myTok !== this.token) return;
-          this.cleanupAudio();
-          this.speakNative(clean, opts, myTok, est, done);
-        };
-        this.fallbackTimer = window.setTimeout(done, est + 4000);
-        void audio.play().catch(() => {
-          if (myTok !== this.token) return;
-          this.cleanupAudio();
-          this.speakNative(clean, opts, myTok, est, done);
-        });
-      } catch {
-        this.speakNative(clean, opts, myTok, est, done);
+    let settled = false;
+    this.activeSpeechFetches++;
+    const releasePriority = () => {
+      this.activeSpeechFetches = Math.max(0, this.activeSpeechFetches - 1);
+      if (this.activeSpeechFetches === 0 && this.prefetchQueue.length > 0) {
+        this.pumpPrefetch();
       }
-    });
+    };
+
+    // Si el clip aún no está en caché y el servidor tarda >1.9s, reproducir voz nativa al instante
+    // y dejar que la descarga continúe en segundo plano para la próxima vez.
+    const fastFallback = window.setTimeout(() => {
+      if (settled || myTok !== this.token) return;
+      settled = true;
+      this.speakNative(clean, opts, myTok, est, done);
+    }, LIVE_TTS_WAIT_MS);
+
+    void this.fetchNeuralClip(clean, role)
+      .then((blob) => {
+        window.clearTimeout(fastFallback);
+        if (settled || myTok !== this.token) return;
+        settled = true;
+        if (!blob) {
+          this.speakNative(clean, opts, myTok, est, done);
+          return;
+        }
+        this.playBlob(blob, clean, opts, myTok, est, done);
+      })
+      .finally(() => {
+        window.clearTimeout(fastFallback);
+        releasePriority();
+      });
+  }
+
+  private playBlob(
+    blob: Blob,
+    clean: string,
+    opts: SpeakOptions,
+    myTok: number,
+    est: number,
+    done: () => void
+  ): void {
+    try {
+      const url = URL.createObjectURL(blob);
+      this.activeObjectUrl = url;
+      const audio = new Audio(url);
+      audio.volume = Math.max(0, Math.min(1, opts.volume ?? 1));
+      audio.playbackRate = 1.0;
+      this.activeAudio = audio;
+      audio.onended = done;
+      audio.onerror = () => {
+        if (myTok !== this.token) return;
+        this.cleanupAudio();
+        this.speakNative(clean, opts, myTok, est, done);
+      };
+      this.fallbackTimer = window.setTimeout(done, est + 4000);
+      void audio.play().catch(() => {
+        if (myTok !== this.token) return;
+        this.cleanupAudio();
+        this.speakNative(clean, opts, myTok, est, done);
+      });
+    } catch {
+      this.speakNative(clean, opts, myTok, est, done);
+    }
   }
 
   private async waitForVoices(): Promise<SpeechSynthesisVoice[]> {
@@ -247,7 +347,7 @@ export class WebSpeechVoiceService implements VoiceService {
         this.synth?.removeEventListener?.('voiceschanged', finish);
         resolve(this.synth?.getVoices() ?? []);
       };
-      const timer = window.setTimeout(finish, 350);
+      const timer = window.setTimeout(finish, 150);
       this.synth?.addEventListener?.('voiceschanged', finish);
     });
   }
@@ -266,28 +366,35 @@ export class WebSpeechVoiceService implements VoiceService {
     }
 
     const role = opts.role ?? 'narrator';
+    const shortCue = this.isShortPhonetic(text);
     void this.waitForVoices().then((voices) => {
       if (myTok !== this.token || !this.synth) return;
-      try {
+      // Breve pausa tras cancel() para evitar que Chrome/Edge/Android omitan la reproducción en silencio
+      window.setTimeout(() => {
+        if (myTok !== this.token || !this.synth) return;
         try {
-          this.synth.resume();
+          try {
+            this.synth.resume();
+          } catch {
+            // ignore resume errors on browsers without pause/resume
+          }
+          const u = new SpeechSynthesisUtterance(text);
+          const best = pickBestSpanishVoice(voices, opts.voiceName, role);
+          u.lang = best ? best.lang.replace('_', '-') : 'es-MX';
+          if (best) u.voice = best;
+          const baseRate = opts.rate ?? (role === 'tito' ? 0.9 : 0.86);
+          const basePitch = opts.pitch ?? (role === 'tito' ? 0.8 : role === 'mapi' ? 0.72 : 0.75);
+          u.rate = shortCue ? Math.min(0.86, baseRate) : baseRate;
+          u.pitch = shortCue ? Math.max(0.86, basePitch) : basePitch;
+          u.volume = Math.max(0, Math.min(1, opts.volume ?? 1));
+          u.onend = done;
+          u.onerror = done;
+          this.synth.speak(u);
+          this.fallbackTimer = window.setTimeout(done, est + 3500);
         } catch {
-          // ignore resume errors on browsers without pause/resume
+          this.fallbackTimer = window.setTimeout(done, est);
         }
-        const u = new SpeechSynthesisUtterance(text);
-        const best = pickBestSpanishVoice(voices, opts.voiceName, role);
-        u.lang = best ? best.lang.replace('_', '-') : 'es-MX';
-        if (best) u.voice = best;
-        u.rate = opts.rate ?? (role === 'tito' ? 0.9 : role === 'mapi' ? 0.86 : 0.86);
-        u.pitch = opts.pitch ?? (role === 'tito' ? 0.8 : role === 'mapi' ? 0.72 : 0.75);
-        u.volume = Math.max(0, Math.min(1, opts.volume ?? 1));
-        u.onend = done;
-        u.onerror = done;
-        this.synth.speak(u);
-        this.fallbackTimer = window.setTimeout(done, est + 3500);
-      } catch {
-        this.fallbackTimer = window.setTimeout(done, est);
-      }
+      }, 20);
     });
   }
 
@@ -311,10 +418,6 @@ export class WebSpeechVoiceService implements VoiceService {
 
   stop(): void {
     this.token++;
-    if (this.activeAbort) {
-      this.activeAbort.abort();
-      this.activeAbort = null;
-    }
     if (this.fallbackTimer !== null) {
       window.clearTimeout(this.fallbackTimer);
       this.fallbackTimer = null;

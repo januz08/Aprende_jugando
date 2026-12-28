@@ -52,7 +52,7 @@ export function buildIntroScript(
         [
           'Escucha la vocal que te digo y tócala con tu dedito.',
           'Arriba te enseño la vocal grandota y tú buscas a su hermanita chiquita.',
-          'Mira el dibujo y alarga el primer sonidito: ¿es a, e, i, o, o u?'
+          'Mira el dibujo y alarga el primer sonidito: ¿es a, e, i, o, u?'
         ][level] ?? 'Escucha la vocal que te digo y tócala.';
       body = [
         ['m', 'Las vocales son cinco amigas que cantan: a, e, i, o, u.'],
@@ -65,9 +65,9 @@ export function buildIntroScript(
     case 'silabas': {
       const line3 =
         [
-          'Cuando una letra abraza a una vocal, hacen un sonido juntito. Por ejemplo: eme y a dicen ma.',
-          'Ahora vamos a descubrir qué letra o vocal falta para completar el sonido.',
-          'Mira el dibujo, da palmadas con su nombre y toca el primer pedacito.'
+          'Cuando una letra abraza a una vocal, hacen un sonido juntito. Por ejemplo: la eme con la vocal á dicen: má, como en manzana.',
+          'Ahora vamos a descubrir qué letra o vocal falta para completar la sílaba.',
+          'Mira el dibujo, escucha la palabra en pedacitos y toca la primera sílaba.'
         ][level] ?? 'Cuando una letra abraza a una vocal, forman una sílaba.';
       body = [
         ['m', '¡Hoy vamos a juntar letras y vocales para hacer sílabas!'],

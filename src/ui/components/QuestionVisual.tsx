@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Volume2 } from 'lucide-react';
 import type { VisualSpec } from '../../core/types';
 import { COLOR_HEX } from '../../data/colors';
 import { PaintBlob, QuestionBlob } from './PaintBlob';
@@ -73,11 +74,13 @@ function Pile({
 export function QuestionVisual({
   spec,
   interactiveCount = false,
-  onCountTap
+  onCountTap,
+  onSpeakCue
 }: {
   spec: VisualSpec;
   interactiveCount?: boolean;
   onCountTap?: (n: number) => void;
+  onSpeakCue?: (text: string) => void;
 }) {
   const [totalCounted, setTotalCounted] = useState<Map<string, number>>(() => new Map());
 
@@ -214,25 +217,70 @@ export function QuestionVisual({
       return <div className={`glyph${spec.value.length > 2 ? ' pair' : ''}`}>{spec.value}</div>;
     case 'picture':
       return <div className="pic">{spec.emoji}</div>;
-    case 'word':
+    case 'word': {
+      const cue =
+        spec.sayWord && spec.sayParts
+          ? `${spec.sayWord}. En pedacitos: ${spec.sayParts}.`
+          : spec.sayWord;
       return (
         <>
-          <div className="pic">{spec.emoji}</div>
+          {onSpeakCue && cue ? (
+            <button
+              type="button"
+              className="pic pic-tap"
+              aria-label={`Escuchar ${spec.sayWord ?? 'palabra'} en pedacitos`}
+              onClick={() => onSpeakCue(cue)}
+            >
+              <span>{spec.emoji}</span>
+              <span className="pic-spk" aria-hidden="true">
+                <Volume2 size={18} />
+              </span>
+            </button>
+          ) : (
+            <div className="pic">{spec.emoji}</div>
+          )}
           <div className="word">{spec.masked}</div>
+          {onSpeakCue && cue && (
+            <div className="count-hint">Toca el dibujo para escucharlo despacito</div>
+          )}
         </>
       );
-    case 'syllable-mix':
+    }
+    case 'syllable-mix': {
+      const renderTile = (label: string, cue?: string, cls?: string) => {
+        if (onSpeakCue && cue && label !== '?') {
+          return (
+            <button
+              type="button"
+              className={`seq-tap${cls ? ` ${cls}` : ''}`}
+              aria-label={`Escuchar ${cue}`}
+              onClick={() => onSpeakCue(cue)}
+            >
+              <span>{label}</span>
+              <Volume2 size={16} className="seq-spk" aria-hidden="true" />
+            </button>
+          );
+        }
+        return <b className={cls}>{label}</b>;
+      };
+      const hasCue = Boolean(onSpeakCue && (spec.sayLeft || spec.sayRight || spec.sayResult));
       return (
-        <div className="seq">
-          <b className={spec.left === '?' ? 'q' : ''}>{spec.left}</b>
-          <span className="op">+</span>
-          <b className={spec.right === '?' ? 'q' : ''}>{spec.right}</b>
-          <span className="op">=</span>
-          <b className={spec.result ? (spec.left === '?' || spec.right === '?' ? '' : 'ok') : 'q'}>
-            {spec.result ?? '?'}
-          </b>
-        </div>
+        <>
+          <div className="seq">
+            {renderTile(spec.left, spec.sayLeft, spec.left === '?' ? 'q' : undefined)}
+            <span className="op">+</span>
+            {renderTile(spec.right, spec.sayRight, spec.right === '?' ? 'q' : undefined)}
+            <span className="op">=</span>
+            {renderTile(
+              spec.result ?? '?',
+              spec.sayResult,
+              spec.result ? (spec.left === '?' || spec.right === '?' ? '' : 'ok') : 'q'
+            )}
+          </div>
+          {hasCue && <div className="count-hint">Toca cada cuadrito para escuchar su sonido</div>}
+        </>
       );
+    }
     case 'color-target':
       return (
         <>

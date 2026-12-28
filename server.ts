@@ -25,22 +25,22 @@ const ROLE_CONFIG: Record<VoiceRole, { voice: string; style: string }> = {
   narrator: {
     voice: 'Charon',
     style:
-      'Voz masculina cálida, ronquita y rasposa pero muy cariñosa, tranquila y clara en español latinoamericano, como un oso cuentacuentos amable hablando despacito a un niño de 5 años que todavía no sabe leer. Articula cada sonido con claridad y alegría.'
+      'Voz masculina cálida, un poco ronquita pero muy limpia, clara y cariñosa en español latinoamericano, hablando despacito a un niño de 5 años. Cuando digas sílabas, vocales, letras o palabras separadas en pedacitos, pronúncialas fuerte, pausado y con consonantes bien marcadas, sin susurrar ni raspar.'
   },
   mapi: {
     voice: 'Charon',
     style:
-      'Voz masculina grave, ronca, aterciopelada y muy simpática en español latinoamericano, como un mapache explorador grandote, sabio y juguetón de caricatura hablando despacio y con mucho cariño a un niño de 5 años que no sabe leer. Nunca suenes regañón ni robótico.'
+      'Voz masculina grave, ronquita, aterciopelada y muy simpática en español latinoamericano, como un mapache explorador cariñoso hablando despacio a un niño de 5 años que no sabe leer. Articula con total nitidez cada vocal, letra, sílaba y palabra en pedacitos, sin comerte sonidos ni susurrar.'
   },
   tito: {
     voice: 'Fenrir',
     style:
-      'Voz masculina alegre, un poco ronquita, rasposa y chispeante en español latinoamericano, como una zarigüeya simpática y traviesa de caricatura explicando con risita suave, entusiasmo y palabras muy claras a un niño de 5 años que todavía no sabe leer.'
+      'Voz masculina alegre, un poco ronquita y chispeante en español latinoamericano, como una zarigüeya simpática explicando con paciencia y entusiasmo a un niño de 5 años. Pronuncia con claridad absoluta cada sílaba, vocal y letra (sin voz rasposa excesiva sobre sonidos cortos) para que se entienda perfecto.'
   }
 };
 
-const MAX_CACHE_ENTRIES = 200;
-const TTS_CACHE_VERSION = 'v2-ronca';
+const MAX_CACHE_ENTRIES = 500;
+const TTS_CACHE_VERSION = 'v3-silabas';
 const ttsCache = new Map<string, { data: Buffer; mimeType: string }>();
 
 function getCached(key: string): { data: Buffer; mimeType: string } | undefined {

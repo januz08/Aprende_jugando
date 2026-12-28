@@ -38,8 +38,16 @@ export type VisualSpec =
   | { type: 'sequence'; items: readonly string[]; answerIndex?: number; answerLabel?: string }
   | { type: 'equation'; text: string }
   | { type: 'glyph'; value: string }
-  | { type: 'word'; emoji: string; masked: string }
-  | { type: 'syllable-mix'; left: string; right: string; result?: string }
+  | { type: 'word'; emoji: string; masked: string; sayWord?: string; sayParts?: string }
+  | {
+      type: 'syllable-mix';
+      left: string;
+      right: string;
+      result?: string;
+      sayLeft?: string;
+      sayRight?: string;
+      sayResult?: string;
+    }
   | { type: 'picture'; emoji: string }
   | { type: 'color-target'; hex: string; label: string }
   | { type: 'color-mix'; aHex: string; bHex: string; rHex: string | null; label: string; reverse?: boolean }

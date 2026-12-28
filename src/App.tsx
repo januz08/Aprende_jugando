@@ -484,6 +484,7 @@ export default function App() {
             round={round}
             onSpeak={speak}
             onSpeakNow={speakNow}
+            onPrefetchLines={prefetchIntro}
             onStopVoice={() => voiceSvc.stop()}
             onSoundOk={audioService.ok}
             onSoundBad={audioService.bad}

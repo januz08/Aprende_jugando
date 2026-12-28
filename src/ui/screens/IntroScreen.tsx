@@ -50,7 +50,11 @@ export function IntroScreen({
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    onPrefetchLines?.(script.lines);
+    if (!onPrefetchLines || script.lines.length <= 1) return;
+    const t = window.setTimeout(() => {
+      onPrefetchLines(script.lines.slice(1));
+    }, 250);
+    return () => window.clearTimeout(t);
   }, [onPrefetchLines, script]);
 
   useEffect(() => {
@@ -73,11 +77,11 @@ export function IntroScreen({
       onSpeakLine(text, who, () => {
         if (tok !== tokenRef.current) return;
         setTalking(null);
-        timerRef.current = window.setTimeout(step, 380);
+        timerRef.current = window.setTimeout(step, 260);
       });
     };
 
-    timerRef.current = window.setTimeout(step, 400);
+    timerRef.current = window.setTimeout(step, 80);
     return () => {
       tokenRef.current++;
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);

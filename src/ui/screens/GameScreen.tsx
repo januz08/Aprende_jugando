@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Volume2 } from 'lucide-react';
-import type { ChildProfile, OptionValue } from '../../core/types';
+import type { ChildProfile, OptionValue, Speaker } from '../../core/types';
 import { categoryName, levelsOf } from '../../core/categories';
 import {
   assignOptionColors,
@@ -14,6 +14,7 @@ import {
 import { pick } from '../../core/utils';
 import { COLOR_HEX, type ColorName } from '../../data/colors';
 import { TEXTS } from '../../i18n/es-419';
+import { syllableOptionCue } from '../../i18n/syllables-es';
 import { haptics } from '../../services/platform/haptics';
 import { CharacterPortrait } from '../components/Characters';
 import { PaintBlob } from '../components/PaintBlob';
@@ -24,6 +25,7 @@ export function GameScreen({
   round,
   onSpeak,
   onSpeakNow,
+  onPrefetchLines,
   onStopVoice,
   onSoundOk,
   onSoundBad,
@@ -41,6 +43,7 @@ export function GameScreen({
     rate?: number,
     role?: 'narrator' | 'mapi' | 'tito'
   ) => void;
+  onPrefetchLines?: (lines: ReadonlyArray<readonly [Speaker, string]>) => void;
   onStopVoice: () => void;
   onSoundOk: () => void;
   onSoundBad: () => void;
@@ -113,9 +116,32 @@ export function GameScreen({
   useEffect(() => {
     setSpeakingMode('none');
     setShowExplain(false);
-    const t = window.setTimeout(() => onSpeak(active.question.say, 'mapi'), 250);
-    return () => window.clearTimeout(t);
+    const q = active.question;
+    const t = window.setTimeout(() => onSpeak(q.say, 'mapi'), 60);
+    let pf: number | null = null;
+    if (onPrefetchLines) {
+      const batch: Array<readonly [Speaker, string]> = [];
+      if (q.explain) batch.push(['c', q.explain]);
+      if (q.okSay) batch.push(['c', q.okSay]);
+      if (q.cat === 'silabas') {
+        for (const o of active.opts) {
+          batch.push(['m', syllableOptionCue(String(o))]);
+        }
+      }
+      if (batch.length) {
+        pf = window.setTimeout(() => onPrefetchLines(batch), 500);
+      }
+    }
+    return () => {
+      window.clearTimeout(t);
+      if (pf !== null) window.clearTimeout(pf);
+    };
   }, [active]);
+
+  useEffect(() => {
+    if (shift === 0 || !onPrefetchLines || active.question.cat !== 'silabas') return;
+    onPrefetchLines(active.opts.map((o) => ['m', syllableOptionCue(String(o))] as const));
+  }, [shift, active, onPrefetchLines]);
 
   const handleAnswer = useCallback(
     (val: OptionValue) => {
@@ -153,13 +179,25 @@ export function GameScreen({
         const fullMsg = `${cheer}${q.okSay ? ` ${q.okSay}` : ''}`;
         setFeedback({ text: `${fullMsg}${streakNote}`, isTry: false });
         if (q.okVis) setOverrideVis(q.okVis);
-        onSpeak(fullMsg, 'tito');
         onSaveProfile();
         clearStepTimer();
-        stepTimerRef.current = window.setTimeout(() => {
-          round.index += 1;
-          loadNext();
-        }, q.okSay ? 4000 : 2000);
+        let advanced = false;
+        const advanceNow = (delayMs: number) => {
+          if (advanced) return;
+          clearStepTimer();
+          stepTimerRef.current = window.setTimeout(() => {
+            if (advanced) return;
+            advanced = true;
+            round.index += 1;
+            loadNext();
+          }, delayMs);
+        };
+        if (profile.voice) {
+          onSpeakNow(fullMsg, () => advanceNow(550), 0.88, 'tito');
+          stepTimerRef.current = window.setTimeout(() => advanceNow(0), 9500);
+        } else {
+          advanceNow(q.okSay ? 2600 : 1600);
+        }
         return;
       }
 
@@ -180,13 +218,30 @@ export function GameScreen({
         const shown =
           q.showAns ?? (typeof q.ans === 'number' ? q.ans.toLocaleString('es-MX') : String(q.ans));
         setFeedback({ text: TEXTS.secondWrong(shown), isTry: true });
-        onSpeak(TEXTS.secondWrongSay(q.sayAns ?? String(q.ans), q.okSay), 'tito');
         onSaveProfile();
         clearStepTimer();
-        stepTimerRef.current = window.setTimeout(() => {
-          round.index += 1;
-          loadNext();
-        }, q.okSay ? 4600 : 3400);
+        let advanced = false;
+        const advanceNow = (delayMs: number) => {
+          if (advanced) return;
+          clearStepTimer();
+          stepTimerRef.current = window.setTimeout(() => {
+            if (advanced) return;
+            advanced = true;
+            round.index += 1;
+            loadNext();
+          }, delayMs);
+        };
+        if (profile.voice) {
+          onSpeakNow(
+            TEXTS.secondWrongSay(q.sayAns ?? String(q.ans), q.okSay),
+            () => advanceNow(650),
+            0.86,
+            'tito'
+          );
+          stepTimerRef.current = window.setTimeout(() => advanceNow(0), 10500);
+        } else {
+          advanceNow(q.okSay ? 3000 : 2200);
+        }
         return;
       }
 
@@ -215,6 +270,7 @@ export function GameScreen({
       onSoundBad,
       onSoundOk,
       onSpeak,
+      onSpeakNow,
       profile,
       round,
       wrongSet
@@ -342,6 +398,14 @@ export function GameScreen({
                 haptics.tap();
                 onSpeak(String(n), 'mapi');
               }}
+              onSpeakCue={
+                q.cat === 'silabas'
+                  ? (text) => {
+                      haptics.tap();
+                      onSpeakNow(text, undefined, 0.84, 'mapi');
+                    }
+                  : undefined
+              }
             />
           </div>
         )}
@@ -393,6 +457,35 @@ export function GameScreen({
               '--o': optColors[i] ?? '#2e6fd9',
               ...(label.length > 4 ? { fontSize: 'clamp(26px,5.4vw,38px)', whiteSpace: 'nowrap' } : {})
             } as CSSProperties;
+
+            if (q.cat === 'silabas') {
+              const cue = syllableOptionCue(valStr);
+              return (
+                <div key={`${shift}-${valStr}`} className="opt-wrap">
+                  <button
+                    type="button"
+                    className={`opt${cls}`}
+                    disabled={isWrong || locked}
+                    style={optStyle}
+                    onClick={() => handleAnswer(o)}
+                  >
+                    {label}
+                  </button>
+                  <button
+                    type="button"
+                    className="opt-spk"
+                    aria-label={`Escuchar ${cue}`}
+                    disabled={isWrong}
+                    onClick={() => {
+                      haptics.tap();
+                      onSpeakNow(cue, undefined, 0.84, 'mapi');
+                    }}
+                  >
+                    <Volume2 size={20} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            }
 
             return (
               <button

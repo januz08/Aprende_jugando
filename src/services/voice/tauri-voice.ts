@@ -53,11 +53,16 @@ export class TauriVoiceService implements VoiceService {
     const myTok = ++this.token;
     this.stopInternal();
 
+    const isShortPhonetic =
+      text.length <= 24 || /\b(sílaba|vocal|letra|mmm|sss|lll|nnn|fff|rrr|jjj)\b/i.test(text);
+    const baseRate = opts.rate ?? 0.86;
+    const basePitch = Math.max(0.65, Math.min(1.15, opts.pitch ?? 0.75));
+
     invoke('plugin:tts|speak', {
       text,
       lang: 'es-MX',
-      rate: opts.rate ?? 0.86,
-      pitch: Math.max(0.65, Math.min(1.15, opts.pitch ?? 0.75)),
+      rate: isShortPhonetic ? Math.min(0.86, baseRate) : baseRate,
+      pitch: isShortPhonetic ? Math.max(0.86, basePitch) : basePitch,
       volume: opts.volume ?? 1
     })
       .then(() => {

@@ -64,8 +64,12 @@ export class CapacitorVoiceService implements VoiceService {
     }
     const myTok = ++this.token;
     this.stopInternal();
-    const rate = opts.rate ?? 0.86;
-    const pitch = Math.max(0.65, Math.min(1.15, opts.pitch ?? 0.75));
+    const isShortPhonetic =
+      text.length <= 24 || /\b(sílaba|vocal|letra|mmm|sss|lll|nnn|fff|rrr|jjj)\b/i.test(text);
+    const baseRate = opts.rate ?? 0.86;
+    const basePitch = Math.max(0.65, Math.min(1.15, opts.pitch ?? 0.75));
+    const rate = isShortPhonetic ? Math.min(0.86, baseRate) : baseRate;
+    const pitch = isShortPhonetic ? Math.max(0.86, basePitch) : basePitch;
     const volume = Math.max(0, Math.min(1, opts.volume ?? 1));
 
     tts
